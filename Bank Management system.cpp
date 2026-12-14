@@ -1,516 +1,269 @@
+
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
-#define NAME_SIZE 50
-
-/* Transaction types */
-#define DEPOSIT 1
-#define WITHDRAW 2
-
-/* ================= ACCOUNT ================= */
+#define D 1
+#define W 2
 
 typedef struct {
-    int accountNumber;
-    char name[NAME_SIZE];
-    double balance;
-} Account;
-
-/* ================= TRANSACTION ================= */
-
-typedef struct {
-    int type;
-    double amount;
-    int transactionId;
+    int id, type;
+    float amount;
 } Transaction;
 
-/* ================= STACK ================= */
-/* Stack stores completed transactions for undo */
+typedef struct Node {
+    Transaction t;
+    float balance;
+    char status[25];
+    struct Node *next;
+} Node;
 
-typedef struct StackNode {
-    Transaction data;
-    struct StackNode *next;
-} StackNode;
+Node *top = NULL, *front = NULL, *rear = NULL, *head = NULL;
+int id = 1;
 
-StackNode *top = NULL;
+/* Stack */
+void push(Transaction t) {
+    Node *n = (Node*)malloc(sizeof(Node));
+    if (!n) exit(1);
 
-/* ================= QUEUE ================= */
-/* Queue stores pending transactions */
-
-typedef struct QueueNode {
-    Transaction data;
-    struct QueueNode *next;
-} QueueNode;
-
-QueueNode *front = NULL;
-QueueNode *rear = NULL;
-
-/* ================= LINKED LIST ================= */
-/* Linked list stores transaction history */
-
-typedef struct HistoryNode {
-    int transactionId;
-    char type[20];
-    double amount;
-    double balanceAfter;
-    struct HistoryNode *next;
-} HistoryNode;
-
-HistoryNode *historyHead = NULL;
-HistoryNode *historyTail = NULL;
-
-int nextTransactionId = 1;
-
-/* ================= INPUT FUNCTIONS ================= */
-
-void clearInputBuffer(void) {
-    int ch;
-
-    while ((ch = getchar()) != '\n' && ch != EOF) {
-        /* Clear remaining input */
-    }
+    n->t = t;
+    n->next = top;
+    top = n;
 }
 
-int readInt(const char *message) {
-    int value;
-    int result;
+int pop(Transaction *t) {
+    if (!top) return 0;
 
-    while (1) {
-        printf("%s", message);
-        result = scanf("%d", &value);
-
-        if (result == 1) {
-            clearInputBuffer();
-            return value;
-        }
-
-        printf("Invalid input. Enter an integer.\n");
-        clearInputBuffer();
-    }
-}
-
-double readAmount(const char *message) {
-    double amount;
-    int result;
-
-    while (1) {
-        printf("%s", message);
-        result = scanf("%lf", &amount);
-
-        if (result == 1) {
-            clearInputBuffer();
-
-            if (amount > 0) {
-                return amount;
-            }
-        } else {
-            clearInputBuffer();
-        }
-
-        printf("Enter a valid amount greater than zero.\n");
-    }
-}
-
-/* ================= STACK FUNCTIONS ================= */
-
-void push(Transaction transaction) {
-    StackNode *newNode =
-        (StackNode *)malloc(sizeof(StackNode));
-
-    if (newNode == NULL) {
-        printf("Memory allocation failed.\n");
-        exit(EXIT_FAILURE);
-    }
-
-    newNode->data = transaction;
-    newNode->next = top;
-    top = newNode;
-}
-
-int pop(Transaction *transaction) {
-    StackNode *temp;
-
-    if (top == NULL) {
-        return 0;
-    }
-
-    temp = top;
-    *transaction = temp->data;
-
+    Node *p = top;
+    *t = p->t;
     top = top->next;
-
-    free(temp);
-
+    free(p);
     return 1;
 }
 
-void displayStack(void) {
-    StackNode *temp = top;
+/* Queue */
+void enqueue(Transaction t) {
+    Node *n = (Node*)malloc(sizeof(Node));
+    if (!n) exit(1);
 
-    printf("\n--- UNDO STACK (TOP TO BOTTOM) ---\n");
+    n->t = t;
+    n->next = NULL;
 
-    if (temp == NULL) {
-        printf("Stack is empty.\n");
-        return;
-    }
-
-    while (temp != NULL) {
-        printf("Transaction ID: %d | Amount: %.2f\n",
-               temp->data.transactionId,
-               temp->data.amount);
-
-        temp = temp->next;
+    if (!rear)
+        front = rear = n;
+    else {
+        rear->next = n;
+        rear = n;
     }
 }
 
-/* ================= QUEUE FUNCTIONS ================= */
+int dequeue(Transaction *t) {
+    if (!front) return 0;
 
-void enqueue(Transaction transaction) {
-    QueueNode *newNode =
-        (QueueNode *)malloc(sizeof(QueueNode));
-
-    if (newNode == NULL) {
-        printf("Memory allocation failed.\n");
-        exit(EXIT_FAILURE);
-    }
-
-    newNode->data = transaction;
-    newNode->next = NULL;
-
-    if (rear == NULL) {
-        front = rear = newNode;
-    } else {
-        rear->next = newNode;
-        rear = newNode;
-    }
-}
-
-int dequeue(Transaction *transaction) {
-    QueueNode *temp;
-
-    if (front == NULL) {
-        return 0;
-    }
-
-    temp = front;
-    *transaction = temp->data;
-
+    Node *p = front;
+    *t = p->t;
     front = front->next;
 
-    if (front == NULL) {
-        rear = NULL;
-    }
+    if (!front) rear = NULL;
 
-    free(temp);
-
+    free(p);
     return 1;
 }
 
-void displayQueue(void) {
-    QueueNode *temp = front;
+/* Transaction History */
+void history(Transaction t, float b, const char *status) {
+   Node *n = (Node*)malloc(sizeof(Node));
+    if (!n) exit(1);
 
-    printf("\n--- PENDING TRANSACTION QUEUE ---\n");
+    n->t = t;
+    n->balance = b;
+    snprintf(n->status, sizeof(n->status), "%s", status);
+    n->next = NULL;
 
-    if (temp == NULL) {
-        printf("Queue is empty.\n");
+    if (!head)
+        head = n;
+    else {
+        Node *p = head;
+        while (p->next)
+            p = p->next;
+        p->next = n;
+    }
+}
+
+/* Process Transactions */
+void process(float *b) {
+    Transaction t;
+
+    if (!front) {
+        printf("No Pending Transactions!\n");
         return;
     }
 
-    while (temp != NULL) {
-        printf("ID: %d | Type: %s | Amount: %.2f\n",
-               temp->data.transactionId,
-               temp->data.type == DEPOSIT
-                   ? "Deposit" : "Withdrawal",
-               temp->data.amount);
-
-        temp = temp->next;
-    }
-}
-
-/* ================= HISTORY FUNCTIONS ================= */
-
-void addHistory(int id, const char *type,
-                double amount, double balance) {
-    HistoryNode *newNode =
-        (HistoryNode *)malloc(sizeof(HistoryNode));
-
-    if (newNode == NULL) {
-        printf("Memory allocation failed.\n");
-        exit(EXIT_FAILURE);
-    }
-
-    newNode->transactionId = id;
-
-    strncpy(newNode->type, type, sizeof(newNode->type) - 1);
-    newNode->type[sizeof(newNode->type) - 1] = '\0';
-
-    newNode->amount = amount;
-    newNode->balanceAfter = balance;
-    newNode->next = NULL;
-
-    if (historyHead == NULL) {
-        historyHead = historyTail = newNode;
-    } else {
-        historyTail->next = newNode;
-        historyTail = newNode;
-    }
-}
-
-void displayHistory(void) {
-    HistoryNode *temp = historyHead;
-
-    printf("\n========== TRANSACTION HISTORY ==========\n");
-
-    if (temp == NULL) {
-        printf("No transaction history available.\n");
-        return;
-    }
-
-    printf("%-8s %-15s %-12s %-15s\n",
-           "ID", "Type", "Amount", "Balance");
-
-    while (temp != NULL) {
-        printf("%-8d %-15s %-12.2f %-15.2f\n",
-               temp->transactionId,
-               temp->type,
-               temp->amount,
-               temp->balanceAfter);
-
-        temp = temp->next;
-    }
-}
-
-/* ================= BANK FUNCTIONS ================= */
-
-void displayAccount(Account account) {
-    printf("\n========== ACCOUNT DETAILS ==========\n");
-    printf("Account Number : %d\n", account.accountNumber);
-    printf("Account Holder : %s\n", account.name);
-    printf("Current Balance: %.2f\n", account.balance);
-}
-
-void requestTransaction(int type) {
-    Transaction transaction;
-
-    transaction.type = type;
-    transaction.amount = readAmount("Enter amount: ");
-    transaction.transactionId = nextTransactionId++;
-
-    enqueue(transaction);
-
-    printf("\nTransaction request added successfully.\n");
-    printf("Transaction ID: %d\n", transaction.transactionId);
-}
-
-void processQueue(Account *account) {
-    Transaction transaction;
-    int processed = 0;
-
-    printf("\n========== PROCESSING QUEUE ==========\n");
-
-    if (front == NULL) {
-        printf("No pending transactions.\n");
-        return;
-    }
-
-    while (dequeue(&transaction)) {
-
-        printf("\nProcessing Transaction ID: %d\n",
-               transaction.transactionId);
-
-        if (transaction.type == DEPOSIT) {
-
-            account->balance += transaction.amount;
-
-            push(transaction);
-
-            addHistory(transaction.transactionId,
-                       "Deposit",
-                       transaction.amount,
-                       account->balance);
-
-            printf("Deposit successful.\n");
-
-        } else if (transaction.type == WITHDRAW) {
-
-            if (account->balance >= transaction.amount) {
-
-                account->balance -= transaction.amount;
-
-                push(transaction);
-
-                addHistory(transaction.transactionId,
-                           "Withdrawal",
-                           transaction.amount,
-                           account->balance);
-
-                printf("Withdrawal successful.\n");
-
-            } else {
-
-                printf("Transaction failed: "
-                       "Insufficient balance.\n");
-
-                addHistory(transaction.transactionId,
-                           "Failed",
-                           transaction.amount,
-                           account->balance);
-            }
+    while (dequeue(&t)) {
+        if (t.type == D) {
+            *b += t.amount;
+            push(t);
+            history(t, *b, "Deposit");
+            printf("Deposit Successful!\n");
         }
-
-        processed++;
+        else if (*b >= t.amount) {
+            *b -= t.amount;
+            push(t);
+            history(t, *b, "Withdrawal");
+            printf("Withdrawal Successful!\n");
+        }
+        else {
+            printf("Insufficient Balance!\n");
+            history(t, *b, "Failed");
+        }
     }
 
-    printf("\nProcessed %d transaction request(s).\n", processed);
-    printf("Available Balance: %.2f\n", account->balance);
+    printf("Available Balance: %.2f\n", *b);
 }
 
-void undoTransaction(Account *account) {
-    Transaction transaction;
+/* Undo Transaction */
+void undo(float *b) {
+    Transaction t;
 
-    if (!pop(&transaction)) {
-        printf("\nNo transaction available to undo.\n");
+    if (!pop(&t)) {
+        printf("Nothing to Undo!\n");
         return;
     }
 
-    if (transaction.type == DEPOSIT) {
-
-        account->balance -= transaction.amount;
-
-        addHistory(transaction.transactionId,
-                   "Undo Deposit",
-                   transaction.amount,
-                   account->balance);
-
-        printf("\nLast deposit has been reversed.\n");
-
-    } else if (transaction.type == WITHDRAW) {
-
-        account->balance += transaction.amount;
-
-        addHistory(transaction.transactionId,
-                   "Undo Withdrawal",
-                   transaction.amount,
-                   account->balance);
-
-        printf("\nLast withdrawal has been reversed.\n");
+    if (t.type == D) {
+        *b -= t.amount;
+        history(t, *b, "Undo Deposit");
+    }
+    else {
+        *b += t.amount;
+        history(t, *b, "Undo Withdrawal");
     }
 
-    printf("Updated Balance: %.2f\n", account->balance);
+    printf("Transaction Undone!\n");
+    printf("Updated Balance: %.2f\n", *b);
 }
 
-/* ================= MEMORY CLEANUP ================= */
+/* Display History */
+void display(void) {
+    Node *p = head;
 
-void freeMemory(void) {
-    StackNode *stackTemp;
-    QueueNode *queueTemp;
-    HistoryNode *historyTemp;
+    printf("\nID\tType\t\tAmount\tBalance\n");
 
-    while (top != NULL) {
-        stackTemp = top;
-        top = top->next;
-        free(stackTemp);
+    if (!p) {
+        printf("No History Available!\n");
+        return;
     }
 
-    while (front != NULL) {
-        queueTemp = front;
+    while (p) {
+        printf("%d\t%-15s %.2f\t%.2f\n",
+               p->t.id, p->status,
+               p->t.amount, p->balance);
+        p = p->next;
+    }
+}
+
+/* Memory Cleanup */
+void cleanup(void) {
+    Node *p;
+
+    while (top) {
+        p = top;
+        top = top->next;
+        free(p);
+    }
+
+    while (front) {
+        p = front;
         front = front->next;
-        free(queueTemp);
+        free(p);
     }
 
     rear = NULL;
 
-    while (historyHead != NULL) {
-        historyTemp = historyHead;
-        historyHead = historyHead->next;
-        free(historyTemp);
+    while (head) {
+        p = head;
+        head = head->next;
+        free(p);
     }
-
-    historyTail = NULL;
 }
 
-/* ================= MAIN FUNCTION ================= */
-
+/* Main Function */
 int main(void) {
-    Account account;
     int choice;
+    float balance;
+    Transaction t;
 
-    printf("========================================\n");
-    printf("     BANK TRANSACTION MANAGEMENT\n");
-    printf("========================================\n");
+    printf("Enter Opening Balance: ");
 
-    account.accountNumber = readInt("Enter Account Number: ");
-
-    printf("Enter Account Holder Name: ");
-
-    if (fgets(account.name, sizeof(account.name), stdin) == NULL) {
-        printf("Invalid name.\n");
+    if (scanf("%f", &balance) != 1 || balance < 0) {
+        printf("Invalid Balance!\n");
         return 1;
     }
 
-    account.name[strcspn(account.name, "\n")] = '\0';
-
-    account.balance = readAmount("Enter Opening Balance: ");
-
     do {
-        printf("\n\n========== MAIN MENU ==========\n");
-        printf("1. View Account Details\n");
-        printf("2. Request Deposit\n");
-        printf("3. Request Withdrawal\n");
-        printf("4. Process Pending Transactions\n");
-        printf("5. Undo Last Transaction\n");
-        printf("6. View Transaction History\n");
-        printf("7. View Pending Queue\n");
-        printf("8. View Undo Stack\n");
-        printf("9. Exit\n");
+        printf("\n===== BANK MANAGEMENT =====\n");
+        printf("1. Deposit\n");
+        printf("2. Withdraw\n");
+        printf("3. Process Transactions\n");
+        printf("4. Undo Transaction\n");
+        printf("5. Transaction History\n");
+        printf("6. Check Balance\n");
+        printf("7. Exit\n");
 
-        choice = readInt("Enter your choice: ");
+        printf("Enter Choice: ");
+
+        if (scanf("%d", &choice) != 1) {
+            printf("Invalid Input!\n");
+            int ch;
+            while ((ch = getchar()) != '\n' && ch != EOF);
+            continue;
+        }
 
         switch (choice) {
-
             case 1:
-                displayAccount(account);
-                break;
-
             case 2:
-                requestTransaction(DEPOSIT);
+                printf("Enter Amount: ");
+
+                if (scanf("%f", &t.amount) != 1 ||
+                    t.amount <= 0) {
+                    printf("Invalid Amount!\n");
+                    int ch;
+                    while ((ch = getchar()) != '\n' && ch != EOF);
+                    break;
+                }
+
+                t.id = id++;
+                t.type = (choice == 1) ? D : W;
+
+                enqueue(t);
+                printf("Request Added! ID: %d\n", t.id);
                 break;
 
             case 3:
-                requestTransaction(WITHDRAW);
+                process(&balance);
                 break;
 
             case 4:
-                processQueue(&account);
+                undo(&balance);
                 break;
 
             case 5:
-                undoTransaction(&account);
+                display();
                 break;
 
             case 6:
-                displayHistory();
+                printf("Current Balance: %.2f\n", balance);
                 break;
 
             case 7:
-                displayQueue();
-                break;
-
-            case 8:
-                displayStack();
-                break;
-
-            case 9:
-                printf("\nThank you for using the system.\n");
+                printf("Thank You!\n");
                 break;
 
             default:
-                printf("\nInvalid choice. Please try again.\n");
+                printf("Invalid Choice!\n");
         }
 
-    } while (choice != 9);
+    } while (choice != 7);
 
-    freeMemory();
-
+    cleanup();
     return 0;
 }
